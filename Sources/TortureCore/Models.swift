@@ -31,9 +31,9 @@ public enum SafeURL {
 }
 
 public struct Configuration: Codable, Equatable {
-    public var jackett = ""
+    public var jackett = "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/api"
     public var apiKey = ""
-    public var torrServer = ""
+    public var torrServer = "http://127.0.0.1:8090"
     public var username = ""
     public var password = ""
     public var vlcApp = "/Applications/VLC.app"

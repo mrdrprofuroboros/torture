@@ -3,7 +3,16 @@ import AppKit
 import ImageIO
 import TortureCore
 
-@main struct TortureApp: App {
+@main enum Launcher {
+    static func main() {
+        if CommandLine.arguments == [CommandLine.arguments[0], "--configure-stdin"] {
+            exit(SettingsStore.importFromStdin())
+        }
+        TortureApp.main()
+    }
+}
+
+struct TortureApp: App {
     @StateObject private var model = Model()
     var body: some Scene {
         Window("Torture", id: "main") {

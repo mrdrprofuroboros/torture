@@ -49,7 +49,10 @@ import TorturePlayer
             releases = [release]; selection = release.id
             status = "Demo · no backends contacted · no settings read"
         } else {
-            do { config = try SettingsStore.load(); if !config.jackett.isEmpty { status = "Ready to search" } }
+            do {
+                config = try SettingsStore.load()
+                status = config.apiKey.isEmpty ? "Add your Jackett API key in Settings." : "Ready to search"
+            }
             catch { self.error = error.localizedDescription }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -61,7 +64,8 @@ import TorturePlayer
         try SettingsStore.save(value)
         cancel(); stop(); player = nil; hash = nil; files = []; fileID = nil
         releases = []; selection = nil;  preparedTitle = ""
-        config = value; status = "Settings saved to Keychain. Ready to search."
+        config = value
+        status = value.apiKey.isEmpty ? "Settings saved. Add your Jackett API key to search." : "Settings saved to Keychain. Ready to search."
     }
     func cancel() { operation = UUID(); task?.cancel(); task = nil; busy = false; status = "Cancelled. Torrents already added may remain on the server." }
     func search() {

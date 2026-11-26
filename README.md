@@ -55,7 +55,10 @@ In **Settings**:
    Basic username/password. Reverse-proxy path prefixes are supported.
 4. Set the installed VLC.app path and **Save to Keychain**.
 
-These are examples, not preconfigured services. Use HTTPS for remote backends,
+New installs start with `http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/api`
+for Jackett and `http://127.0.0.1:8090` for TorrServer. No server is installed or
+started by this app. Supply your own Jackett API key; tracker logins are configured
+in Jackett, not Torture. Use HTTPS for remote backends,
 or a trusted local/VPN network: HTTP exposes API keys, credentials and traffic.
 Use trusted servers; TorrServer receives your selected magnet or torrent metadata
 and will contact peers. This app makes no anonymity promise. Allow macOS local

@@ -48,6 +48,9 @@ public struct Backend {
     public init(config: Configuration, http: HTTPClient) { self.config = config; self.http = http }
 
     public func searchRequest(_ query: String) throws -> URLRequest {
+        guard !config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AppFailure("Add your Jackett API key in Settings before searching.")
+        }
         var c = URLComponents(url: try SafeURL.endpoint(config.jackett), resolvingAgainstBaseURL: false)!
         c.queryItems = [.init(name: "t", value: "search"), .init(name: "q", value: query),
                         .init(name: "apikey", value: config.apiKey), .init(name: "limit", value: "100")]

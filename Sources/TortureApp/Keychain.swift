@@ -21,6 +21,22 @@ enum SettingsStore {
         }
         return config
     }
+    // Called only by the non-interactive launcher; don't put secrets in argv or prompt on the desktop.
+    static func importFromStdin() -> Int32 {
+        guard SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { return 1 }
+        defer { _ = SecKeychainSetUserInteractionAllowed(true) }
+        do {
+            let data = try FileHandle.standardInput.readToEnd() ?? Data()
+            guard data.count <= 16_384 else { throw AppFailure("Settings input is too large.") }
+            let config = try JSONDecoder().decode(Configuration.self, from: data)
+            try save(config)
+            guard try load() == config else { throw AppFailure("Settings could not be verified.") }
+            return 0
+        } catch {
+            FileHandle.standardError.write(Data("Torture could not import settings into Keychain. Unlock it or save them in Settings.\n".utf8))
+            return 1
+        }
+    }
     static func save(_ config: Configuration) throws {
         try config.validate()
         let data = try JSONEncoder().encode(config)

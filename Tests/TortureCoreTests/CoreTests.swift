@@ -64,6 +64,15 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(SafeURL.sameOrigin(URL(string: "https://example.invalid/a")!, URL(string: "https://example.invalid:443/b")!))
         XCTAssertFalse(SafeURL.sameOrigin(URL(string: "https://example.invalid/a")!, URL(string: "http://example.invalid/b")!))
     }
+    func testLocalDefaultsDoNotContainSecrets() throws {
+        let config = Configuration()
+        try config.validate()
+        XCTAssertEqual(try SafeURL.endpoint(config.jackett).host, "127.0.0.1")
+        XCTAssertEqual(try SafeURL.endpoint(config.torrServer).port, 8090)
+        XCTAssertTrue(config.apiKey.isEmpty && config.username.isEmpty && config.password.isEmpty)
+        let http = HTTPClient(); defer { http.close() }
+        XCTAssertThrowsError(try Backend(config: config, http: http).searchRequest("example"))
+    }
     func testRequestsEncodeSecretsOnlyWhereRequired() throws {
         var config = Configuration()
         config.jackett = "https://indexer.invalid/torznab/api"
