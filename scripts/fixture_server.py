@@ -3,6 +3,8 @@
 import base64
 import http.server
 import json
+import threading
+import time
 from pathlib import Path
 import sys
 import urllib.parse
@@ -10,6 +12,8 @@ import urllib.parse
 root = Path(__file__).resolve().parent.parent
 fixtures = root / "Tests/TortureCoreTests/Fixtures"
 status = (fixtures / "status.json").read_bytes()
+actions = []
+actions_lock = threading.Lock()
 auth = "Basic " + base64.b64encode(b"fixture:fixture-only").decode()
 
 
@@ -85,7 +89,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
             self.close_connection = True
             return
-        if url.path == "/fixture.mkv":
+        if url.path == "/audit":
+            with actions_lock:
+                return self.send(200, json.dumps(actions).encode())
+        if url.path == "/fixture.mkv" or url.path.endswith("/stream"):
+            if url.path.endswith("/stream"):
+                assert query.get("index") == ["3"], "Watch must use largest playable file's server ID"
+                assert "save" not in query
+
             if self.headers.get("Authorization") != auth:
                 return self.send(401, WWW_Authenticate='Basic realm="fixture"')
             media = (root / ".build/smoke/fixture.mkv").read_bytes()
@@ -104,13 +115,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != auth:
             return self.send(401)
         data = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-        if self.path == "/torrents":
+        if self.path.endswith("/torrents"):
             body = json.loads(data)
-            assert body["action"] in ("add", "get")
+            with actions_lock:
+                actions.append({"path": self.path, "action": body["action"]})
+            assert body["action"] in ("list", "add", "get"), "No destructive mutation is allowed"
+            if body["action"] == "list":
+                if self.path == "/bad-list/torrents":
+                    return self.send(200, b'[{"hash":"invalid"}]')
+                if self.path == "/unavailable-list/torrents":
+                    return self.send(503)
+                if self.path == "/existing/torrents":
+                    return self.send(200, b"[" + status + b"]")
+                return self.send(200, b"[]")
             if body["action"] == "add":
                 assert body["link"].startswith("magnet:")
                 assert body["save_to_db"] is False
+                if self.path == "/slow-add/torrents":
+                    time.sleep(1)
+                if self.path == "/failed-add/torrents":
+                    return self.send(503)
             assert b"fixture-key" not in data
+            if self.path == "/metadata/torrents":
+                pending = json.loads(status)
+                pending["file_stats"] = []
+                return self.send(200, json.dumps(pending).encode())
             return self.send(200, status)
         if self.path == "/torrent/upload":
             assert b'name="file"; filename="release.torrent"' in data

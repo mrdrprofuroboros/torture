@@ -157,6 +157,31 @@ public struct Backend {
         request.httpBody = body
         return request
     }
+    /// Includes both live and saved entries. A failed/partial list is never an empty list.
+    public func listHashes() async throws -> Set<String> {
+        var request = try serverRequest(path: "torrents", json: ["action": "list"])
+        request.timeoutInterval = 3 // Best-effort preflight must not hold up Watch for a full API timeout.
+        let data = try await http.data(request)
+        return try Self.decodeHashes(data)
+    }
+    public static func decodeHashes(_ data: Data) throws -> Set<String> {
+        guard let entries = try? JSONDecoder().decode([TorrentStatus].self, from: data) else {
+            throw AppFailure("TorrServer's torrent list is unavailable.")
+        }
+        return Set(try entries.map { try $0.checkedHash().lowercased() })
+    }
+    public func watch(_ release: Release) async throws -> WatchEntry {
+        let before: Set<String>?
+        do { before = try await listHashes() }
+        catch is CancellationError { throw CancellationError() }
+        catch { before = nil }
+        try Task.checkCancellation()
+        let status = try await prepare(release)
+        // Absence is NOT ownership: another viewer may add or open this hash at any time.
+        // MatriX.150 has no atomic ownership/conditional drop. Never enqueue a deletion,
+        // including when cancellation loses the add response. Server expiry is the safe path.
+        return try WatchEntry(status: status, before: before)
+    }
     public func prepare(_ release: Release) async throws -> TorrentStatus {
         if let magnet = release.magnet { return try await addMagnet(magnet, title: release.title) }
         guard var url = release.download else { throw AppFailure("This feed supplies no usable torrent or magnet. Open the original page.") }

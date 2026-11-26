@@ -100,6 +100,20 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(server.value(forHTTPHeaderField: "Authorization"), "Basic " + Data("fixture:p:a:ss".utf8).base64EncodedString())
         XCTAssertFalse(String(data: server.httpBody!, encoding: .utf8)!.contains(config.apiKey))
     }
+    func testPreflightRejectsPartialMalformedOrUnavailableLists() throws {
+        let hash = String(repeating: "a", count: 40)
+        XCTAssertEqual(try Backend.decodeHashes(Data("[]".utf8)), [])
+        XCTAssertEqual(try Backend.decodeHashes(Data("[{\"hash\":\"\(hash.uppercased())\"}]".utf8)), [hash])
+        for text in ["null", "{}", "<html>error</html>", "[{\"hash\":\"bad\"}]",
+                     "[{\"hash\":\"\(hash)\"}, {}]"] {
+            XCTAssertThrowsError(try Backend.decodeHashes(Data(text.utf8)))
+        }
+        let status = try JSONDecoder().decode(TorrentStatus.self, from: fixture("status.json"))
+        let checked = try status.checkedHash().lowercased()
+        XCTAssertEqual(try WatchEntry(status: status, before: [checked]).retention, .preexisting)
+        XCTAssertEqual(try WatchEntry(status: status, before: []).retention, .unownedNew)
+        XCTAssertEqual(try WatchEntry(status: status, before: nil).retention, .unknown)
+    }
     func testUploadAndStreamUseServerIDsNotArrayOffsets() throws {
         let status = try JSONDecoder().decode(TorrentStatus.self, from: fixture("status.json"))
         XCTAssertEqual(status.videos.map(\.id), [3, 2])
@@ -142,6 +156,50 @@ final class BackendIntegrationTests: XCTestCase {
         XCTAssertEqual(upload.videos.count, 2)
         let poll = try await b.get(hash: upload.checkedHash())
         XCTAssertEqual(poll.videos.first?.id, 3)
+    }
+    func testWatchPreflightsNewExistingAndUnavailableEntries() async throws {
+        for (path, expected) in [("new", WatchEntry.Retention.unownedNew), ("existing", .preexisting),
+                                 ("bad-list", .unknown), ("unavailable-list", .unknown)] {
+            let original = try backend()
+            defer { original.http.close() }
+            var config = original.config
+            config.torrServer += "/" + path
+            let b = Backend(config: config, http: original.http)
+            var release = Release()
+            release.magnet = URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")!
+            let entry = try await b.watch(release)
+            XCTAssertEqual(entry.retention, expected)
+            XCTAssertEqual(entry.status.videos.first?.id, 3)
+            // The fixture rejects drop/rem/wipe and records every action, including failures.
+            let data = try await b.http.data(URLRequest(url: URL(string: original.config.torrServer + "/audit")!))
+            let audit = try JSONSerialization.jsonObject(with: data) as! [[String: String]]
+            let actions = audit.filter { $0["path"] == "/\(path)/torrents" }.compactMap { $0["action"] }
+            XCTAssertEqual(actions, ["list", "add"])
+        }
+    }
+    func testWatchAddFailureAndCancellationNeverMutateRetention() async throws {
+        for path in ["failed-add", "slow-add", "metadata"] {
+            let original = try backend()
+            defer { original.http.close() }
+            var config = original.config; config.torrServer += "/" + path
+            let b = Backend(config: config, http: original.http)
+            var release = Release()
+            release.magnet = URL(string: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")!
+            let task = Task { try await b.watch(release) }
+            if path == "slow-add" {
+                try await Task.sleep(nanoseconds: 200_000_000)
+                task.cancel()
+            }
+            do {
+                let entry = try await task.value
+                XCTAssertEqual(path, "metadata")
+                XCTAssertTrue(entry.status.videos.isEmpty)
+            } catch { XCTAssertNotEqual(path, "metadata") }
+            let data = try await b.http.data(URLRequest(url: URL(string: original.config.torrServer + "/audit")!))
+            let audit = try JSONSerialization.jsonObject(with: data) as! [[String: String]]
+            let actions = audit.filter { $0["path"] == "/\(path)/torrents" }.compactMap { $0["action"] }
+            XCTAssertEqual(actions, ["list", "add"])
+        }
     }
     @MainActor func testAggregateDeliversSeparateTrackersAndKeepsPartialResults() async throws {
         let b = try backend(path: "/proxy/api/v2.0/indexers/all/results/torznab/api"); defer { b.http.close() }

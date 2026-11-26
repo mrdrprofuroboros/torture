@@ -64,17 +64,28 @@ Use trusted servers; TorrServer receives your selected magnet or torrent metadat
 and will contact peers. This app makes no anonymity promise. Allow macOS local
 network access if prompted for a LAN backend.
 
-Search → select a release → **Prepare video…** → choose a returned video file →
-**Play**. A magnet can also be pasted through **Open magnet…**. The largest video
-file is selected initially; multipart torrents retain TorrServer's actual file IDs.
-Preparing starts peer activity. Playback starts **muted**; only **Unmute** enables
-sound. Pause, seek and stop are available in the app.
+Search → select a release → **Watch**. The largest playable video starts right
+there, muted. No file picker or second Play button. **Open magnet…** uses the same
+flow. Watching starts peer activity on TorrServer; only watch authorized content.
 
-**Stop does not remove the server's torrent or guarantee it stops seeding.**
-Torture does not request persistent saving (`save_to_db: false`, no multipart
-`save` field), but TorrServer controls retention and swarm activity. Manage ratio,
-cleanup and deletion on your server. Cancelling preparation cannot undo an add
-request that the server already accepted.
+The compact media bar has pause/resume, stop, mute and volume, elapsed time and
+seek, audio tracks, subtitles including Off, a PNG snapshot and video fullscreen.
+Volume changes do not unmute. With video focused: Space pauses, arrows seek ten
+seconds, M toggles mute, F toggles fullscreen, and Escape leaves fullscreen.
+Double-click video or use Control-Command-F for native fullscreen. The sidebar
+and release details disappear without moving the live VLC view to another host.
+
+**Unsaved, not forcibly deleted.** Watch sends `save_to_db: false` and never adds
+a multipart `save` field. Stop, natural end, replacement and orderly quit release
+the media player and HTTP reader. TorrServer controls cache expiry and seeding;
+Torture does not guarantee immediate removal or deletion after a crash/outage.
+
+MatriX.150 has no atomic create-owner token or conditional drop. A preflight list
+includes active and saved entries, but absence cannot prove exclusive ownership:
+another viewer can start between requests. Consequently Torture never sends
+`drop`, `rem` or `wipe`. Existing entries, failed/malformed lists, lost add responses
+and cancelled metadata requests all leave server retention alone. This protects
+other viewers and saved torrents. See [the checked contract](docs/API.md).
 
 ## What the feed supplies—and what it doesn't
 
@@ -119,15 +130,25 @@ your normal browser on request. If the feed provides no link, none is invented.
 ```sh
 ./scripts/test.sh             # hermetic parser/request + real loopback HTTP tests
 ./scripts/playback-smoke.sh   # optional; installed VLC + FFmpeg, no external traffic
+./scripts/ui-smoke.sh         # release app, offscreen fixture Watch/resize/lifecycle tests
 ```
 
-The playback test generates ten seconds of silent H.264 in Matroska, serves it
-from loopback with fixture-only Basic authentication and byte ranges, and checks
-real libVLC playback in an offscreen NSView: advancing time, pause/resume, seeking,
-and a decoded-frame PNG. Audio is disabled at initialization and the fixture has
-no audio track. Everything generated stays under ignored `.build/smoke/`.
-Neither test joins a swarm or accesses a real indexer. `swift test` alone runs the
-unit tests but skips the HTTP integration tests unless the fixture server is set up.
+The playback test generates twenty seconds of H.264 in Matroska with two digital-
+silence audio tracks and one synthetic subtitle. Loopback serves fixture-only
+Basic authentication and byte ranges. Tests check advancing time, pause/resume,
+seek, decoded-frame PNG, track selection/Off and centered OpenGL viewports at
+three sizes. Test output uses `--no-audio` and `--aout=dummy`, even when selecting
+an audio track. Nothing is played through speakers.
+
+The UI test uses the release app in an offscreen window, with injected fixture
+configuration and no Keychain access. It exercises Search → Watch autoplay,
+keyboard transport/mute, video-first layout and restoration without reparenting,
+centered aspect-fit inside SwiftUI, Stop/replacement/end/quit and cancellation
+during add/metadata. It does not enter native fullscreen Spaces or automate the
+user's app. Generated files stay under ignored `.build/smoke/`. App-only bitmap
+renders omit GPU video and some native control layers; they are not compositor
+screenshots. No test joins a swarm or accesses a real indexer. `swift test` alone
+skips HTTP integration tests unless the fixture server is set up.
 
 For a disconnected UI demonstration (does not read Keychain or contact backends):
 
@@ -140,11 +161,11 @@ and [upstream API references](docs/API.md) for the wire contract.
 
 ## MVP limits
 
-- First result page only (requests up to 100 per tracker); no pagination. On Jackett’s `all` endpoint, results appear as each tracker replies. You can prepare a result immediately; this stops the rest of the search.
+- First result page only (requests up to 100 per tracker); no pagination. On Jackett’s `all` endpoint, results appear as each tracker replies. You can Watch a result immediately; this stops the rest of the search.
 - TorrServer v1 infohash response required. Metadata polling is bounded to 60 seconds;
   a slow/unseeded torrent can time out. No automatic retry loops.
 - Videos are identified by common filename extensions. Archives, ISO/disc navigation,
-  track/subtitle selection and resume history are not implemented.
+  external subtitle files, episode picking and resume history are not implemented.
 - Codec/container support depends on the installed VLC and server. Seeking into
   uncached torrent regions can buffer. No live swarm integration was tested here.
 - XML is UTF-8 only, capped at 8 MiB, depth 64 and 1,000 items; torrent downloads at 8 MiB;

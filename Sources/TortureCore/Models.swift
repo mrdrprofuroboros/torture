@@ -88,3 +88,24 @@ public struct TorrentStatus: Decodable {
         return hash
     }
 }
+
+/// No retention state grants permission to drop a shared TorrServer torrent.
+public struct WatchEntry {
+    public enum Retention: Equatable {
+        case preexisting, unownedNew, unknown
+        public var note: String {
+            switch self {
+            case .preexisting: return "Existing server entry kept."
+            case .unownedNew: return "Not saved. Server expiry handles the shared cache."
+            case .unknown: return "Server ownership unknown. Retention is left to TorrServer."
+            }
+        }
+    }
+    public let status: TorrentStatus
+    public let retention: Retention
+    public init(status: TorrentStatus, before: Set<String>?) throws {
+        self.status = status
+        let hash = try status.checkedHash().lowercased()
+        retention = before.map { $0.contains(hash) ? .preexisting : .unownedNew } ?? .unknown
+    }
+}

@@ -8,7 +8,8 @@ let package = Package(
                .executable(name: "PlaybackSmoke", targets: ["PlaybackSmoke"])],
     targets: [
         .target(name: "TortureCore"),
-        .target(name: "TorturePlayer", dependencies: ["TortureCore"]),
+        .systemLibrary(name: "VLCABI"),
+        .target(name: "TorturePlayer", dependencies: ["TortureCore", "VLCABI"]),
         .executableTarget(name: "TortureApp", dependencies: ["TortureCore", "TorturePlayer"]),
         .executableTarget(name: "PlaybackSmoke", dependencies: ["TorturePlayer"]),
         .testTarget(name: "TortureCoreTests", dependencies: ["TortureCore"], resources: [.copy("Fixtures")])

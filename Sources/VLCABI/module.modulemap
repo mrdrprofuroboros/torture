@@ -1,0 +1,4 @@
+module VLCABI {
+    header "track.h"
+    export *
+}
