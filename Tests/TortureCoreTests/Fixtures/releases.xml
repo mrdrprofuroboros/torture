@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed" xmlns:media="http://search.yahoo.com/mrss/">
+<channel><title>Hermetic example feed</title>
+<item>
+<title>Example film &amp; test — 1080p</title>
+<guid>https://example.invalid/releases/one</guid>
+<jackettindexer id="fixture">Fixture indexer</jackettindexer>
+<comments>https://example.invalid/releases/one#comments</comments>
+<pubDate>Mon, 01 Jan 2024 00:00:00 +0000</pubDate>
+<size>1500000000</size>
+<description><![CDATA[<p>Public-domain fixture description.</p><script>alert('never')</script><img src="https://example.invalid/frame.jpg"><iframe src="https://example.invalid/login">hidden</iframe>]]></description>
+<link>https://example.invalid/download/one</link>
+<enclosure url="https://example.invalid/download/one" type="application/x-bittorrent" length="1500000000"/>
+<torznab:attr name="seeders" value="24"/><torznab:attr name="peers" value="30"/>
+<torznab:attr name="coverurl" value="https://example.invalid/poster.jpg"/>
+<torznab:attr name="magneturl" value="magnet:?xt=urn:btih:0000000000000000000000000000000000000000"/>
+<torznab:attr name="year" value="2024"/><torznab:attr name="language" value="en"/>
+<torznab:attr name="language" value="fr"/>
+<media:thumbnail url="https://example.invalid/thumb.jpg"/>
+<media:content medium="video" url="https://example.invalid/not-an-image.mp4"/>
+</item>
+<item><title>Minimal release</title><guid isPermaLink="false">opaque-id</guid>
+<description></description><enclosure url="magnet:?xt=urn:btih:0000000000000000000000000000000000000000" type="application/x-bittorrent"/>
+</item>
+</channel></rss>
