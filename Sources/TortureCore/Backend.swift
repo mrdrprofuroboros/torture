@@ -31,6 +31,10 @@ public final class HTTPClient: NSObject, URLSessionTaskDelegate {
             return (data, http)
         } catch is CancellationError { throw CancellationError() }
         catch let error as AppFailure { throw error }
+        catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+        catch let error as URLError where error.code == .timedOut {
+            throw AppFailure("The backend didn't respond in time.")
+        }
         catch { throw AppFailure("Network request failed. Check the backend address, TLS certificate and connectivity.") }
     }
     public func data(_ request: URLRequest, limit: Int = 8 * 1024 * 1024) async throws -> Data {
@@ -40,6 +44,13 @@ public final class HTTPClient: NSObject, URLSessionTaskDelegate {
         }
         return data
     }
+}
+
+public struct SearchProgress {
+    public let releases: [Release]
+    public let completed: Int
+    public let total: Int
+    public let unavailable: Int
 }
 
 public struct Backend {
@@ -56,10 +67,56 @@ public struct Backend {
                         .init(name: "apikey", value: config.apiKey), .init(name: "limit", value: "100")]
         var request = URLRequest(url: c.url!)
         request.setValue("application/rss+xml, application/xml", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 15
         return request
     }
-    public func search(_ query: String) async throws -> [Release] {
-        try TorznabParser.parse(await http.data(searchRequest(query)))
+    public func search(_ query: String, onProgress: (@MainActor (SearchProgress) -> Void)? = nil) async throws -> [Release] {
+        let request = try searchRequest(query)
+        guard let url = request.url, let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let range = components.percentEncodedPath.range(of: "/indexers/all/results/torznab/api", options: [.backwards, .anchored]) else {
+            return try TorznabParser.parse(await http.data(request))
+        }
+        var discovery = components
+        discovery.queryItems = [.init(name: "t", value: "indexers"), .init(name: "configured", value: "true"),
+                                .init(name: "apikey", value: config.apiKey)]
+        var listRequest = URLRequest(url: discovery.url!)
+        listRequest.timeoutInterval = 5
+        let ids: [String]
+        do { ids = try TorznabParser.indexers(await http.data(listRequest, limit: 512 * 1024)) }
+        catch is CancellationError { throw CancellationError() }
+        catch { return try TorznabParser.parse(await http.data(request)) } // Older/non-Jackett Torznab endpoints.
+        if ids.isEmpty { throw AppFailure("No configured trackers found in Jackett.") }
+
+        let prefix = components.percentEncodedPath[..<range.lowerBound]
+        let requests: [URLRequest] = ids.map { id in
+            var endpoint = components
+            endpoint.percentEncodedPath = "\(prefix)/indexers/\(id)/results/torznab/api"
+            var individual = request
+            individual.url = endpoint.url
+            return individual
+        }
+        return try await withThrowingTaskGroup(of: [Release]?.self) { group in
+            func enqueue(_ individual: URLRequest) {
+                group.addTask {
+                    do { return try TorznabParser.parse(await http.data(individual)) }
+                    catch is CancellationError { throw CancellationError() }
+                    catch { return nil }
+                }
+            }
+            var next = requests.makeIterator()
+            for _ in 0..<6 { if let individual = next.next() { enqueue(individual) } }
+            var releases: [Release] = []
+            var completed = 0, unavailable = 0
+            while let batch = try await group.next() {
+                try Task.checkCancellation()
+                if let individual = next.next() { enqueue(individual) }
+                completed += 1
+                if let batch { releases.append(contentsOf: batch) } else { unavailable += 1 }
+                await onProgress?(SearchProgress(releases: batch ?? [], completed: completed, total: requests.count, unavailable: unavailable))
+            }
+            if unavailable == requests.count { throw AppFailure("None of the trackers responded. Check Jackett and try again.") }
+            return releases
+        }
     }
     public func serverRequest(path: String, json: [String: Any]? = nil) throws -> URLRequest {
         let base = try SafeURL.endpoint(config.torrServer)

@@ -43,6 +43,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(url.query)
+        jackett = "/proxy/api/v2.0/indexers/"
+        if url.path.startswith(jackett):
+            assert query.get("apikey") == ["fixture-key"]
+            if url.path == jackett + "all/results/torznab/api" and query.get("t") == ["indexers"]:
+                assert query.get("configured") == ["true"]
+                return self.send(200, b'<indexers><indexer id="ready" configured="true"/><indexer id="unavailable" configured="true"/><indexer id="skip" configured="false"/></indexers>', "application/xml")
+            assert query.get("q") == ["fixture"]
+            if url.path == jackett + "ready/results/torznab/api":
+                return self.send(200, (fixtures / "releases.xml").read_bytes(), "application/rss+xml")
+            if url.path == jackett + "unavailable/results/torznab/api":
+                return self.send(503)
+            return self.send(400)
         if url.path == "/torznab/api":
             assert query.get("apikey") == ["fixture-key"]
             assert query.get("t") == ["search"]

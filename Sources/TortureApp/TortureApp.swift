@@ -47,7 +47,7 @@ struct MainView: View {
             Divider()
             HSplitView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("\(model.releases.count) releases · feed order").font(.caption).foregroundStyle(.secondary).padding(12)
+                    Text("\(model.releases.count) releases").font(.caption).foregroundStyle(.secondary).padding(12)
                     List(selection: $model.selection) {
                         ForEach(model.releases) { release in
                             VStack(alignment: .leading, spacing: 5) {
@@ -62,7 +62,7 @@ struct MainView: View {
                     ScrollView {
                         if let release = model.selected {
                             ReleaseView(release: release, http: model.http) { model.prepare(release) }
-                                .disabled(model.busy).id(release.id)
+                                .disabled(model.busy && !model.searching).id(release.id)
                         } else {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("Search, choose a release, then prepare its video.").font(.title2)
@@ -102,7 +102,7 @@ struct MainView: View {
             HStack {
                 Text(model.status).font(.caption).lineLimit(2)
                 Spacer()
-                if model.busy { Button("Cancel") { model.cancel() }.controlSize(.small) }
+                if model.busy { Button(model.searching ? "Stop search" : "Cancel") { model.cancel() }.controlSize(.small) }
                 Text("Sound starts muted").font(.caption).foregroundStyle(.secondary)
             }.padding(.horizontal).frame(height: 38)
         }

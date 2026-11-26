@@ -10,6 +10,7 @@ import TorturePlayer
     @Published var selection: UUID?
     @Published var status = "Configure your backends in Settings."
     @Published var busy = false
+    @Published var searching = false
     @Published var error: String?
     @Published var preparedTitle = ""
     @Published var files: [TorrentFile] = []
@@ -67,24 +68,38 @@ import TorturePlayer
         config = value
         status = value.apiKey.isEmpty ? "Settings saved. Add your Jackett API key to search." : "Settings saved to Keychain. Ready to search."
     }
-    func cancel() { operation = UUID(); task?.cancel(); task = nil; busy = false; status = "Cancelled. Torrents already added may remain on the server." }
+    func cancel() {
+        status = searching ? "Search stopped. \(releases.count) results kept." : "Cancelled. Torrents already added may remain on the server."
+        operation = UUID(); task?.cancel(); task = nil; busy = false; searching = false
+    }
     func search() {
         guard !demo, !busy, !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        busy = true; error = nil; status = "Searching your Torznab endpoint…"
+        busy = true; searching = true; error = nil
+        releases = []; selection = nil; status = "Searching trackers…"
         let backend = Backend(config: config, http: http), q = query
         let token = UUID(); operation = token
         task = Task {
-            defer { if operation == token { busy = false } }
+            defer { if operation == token { busy = false; searching = false } }
+            var unavailable = 0
             do {
-                let result = try await backend.search(q)
+                let result = try await backend.search(q) { progress in
+                    guard self.operation == token else { return }
+                    self.releases.append(contentsOf: progress.releases)
+                    if self.selection == nil { self.selection = self.releases.first?.id }
+                    unavailable = progress.unavailable
+                    self.status = "\(self.releases.count) results · \(progress.completed)/\(progress.total) trackers finished"
+                }
                 try Task.checkCancellation()
-                releases = result; selection = result.first?.id
-                status = result.isEmpty ? "No results. Try another query or check your indexer." : "\(result.count) results · feed order"
-            } catch { if !Task.isCancelled { self.error = error.localizedDescription; status = "Search failed" } }
+                releases = result
+                if selection == nil { selection = result.first?.id }
+                let summary = result.isEmpty ? "No results" : "\(result.count) results"
+                status = unavailable == 0 ? summary : "\(summary) · \(unavailable) trackers unavailable"
+            } catch { if !Task.isCancelled { status = error.localizedDescription } }
         }
     }
     func prepare(_ release: Release) {
-        guard !busy, !demo else { return }
+        guard (!busy || searching), !demo else { return }
+        if searching { cancel() }
         do {
             try config.validate()
             if player == nil { player = try LibVLC(appPath: config.vlcApp); player?.attach(videoView) }

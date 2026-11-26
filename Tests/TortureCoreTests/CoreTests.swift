@@ -47,6 +47,15 @@ final class CoreTests: XCTestCase {
         XCTAssertThrowsError(try TorznabParser.parse(utf16))
         XCTAssertThrowsError(try TorznabParser.parse("<!DOCTYPE rss><rss/>".data(using: .utf16LittleEndian)!))
     }
+    func testIndexerDiscoveryUsesOnlyConfiguredSafeUniqueIDs() throws {
+        let xml = """
+        <indexers><indexer id="example-1" configured="true"/><indexer id="example-1" configured="true"/>
+        <indexer id="all" configured="true"/><indexer id="second" configured="false"/>
+        <indexer id="../etc" configured="true"/><indexer id="example&#10;" configured="true"/></indexers>
+        """
+        XCTAssertEqual(try TorznabParser.indexers(Data(xml.utf8)), ["example-1"])
+        XCTAssertThrowsError(try TorznabParser.indexers(Data("<rss/>".utf8)))
+    }
     func testRejectsDeepXML() {
         let xml = "<rss>" + String(repeating: "<a>", count: 70) + String(repeating: "</a>", count: 70) + "</rss>"
         XCTAssertThrowsError(try TorznabParser.parse(Data(xml.utf8)))
@@ -133,6 +142,16 @@ final class BackendIntegrationTests: XCTestCase {
         XCTAssertEqual(upload.videos.count, 2)
         let poll = try await b.get(hash: upload.checkedHash())
         XCTAssertEqual(poll.videos.first?.id, 3)
+    }
+    @MainActor func testAggregateDeliversSeparateTrackersAndKeepsPartialResults() async throws {
+        let b = try backend(path: "/proxy/api/v2.0/indexers/all/results/torznab/api"); defer { b.http.close() }
+        var progress: [SearchProgress] = []
+        let results = try await b.search("fixture") { progress.append($0) }
+        XCTAssertEqual(results.count, 2)
+        XCTAssertEqual(progress.map(\.completed), [1, 2])
+        XCTAssertEqual(progress.last?.total, 2)
+        XCTAssertEqual(progress.last?.unavailable, 1)
+        XCTAssertEqual(progress.flatMap(\.releases).map(\.id), results.map(\.id))
     }
     func testRedirectsAndErrorsAreSafe() async throws {
         for path in ["/redirect-api", "/unauthorized", "/malformed", "/oversize"] {

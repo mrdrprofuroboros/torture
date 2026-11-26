@@ -17,6 +17,9 @@ Search is GET on the supplied full endpoint with `t=search`, `q`, `apikey`,
 release details, `guid` can identify the original release. `torznab:attr` carries
 `seeders`, `peers`, `coverurl`, `magneturl`, categories and other metadata.
 Jackett does not guarantee a rich description or screenshots.
+For Jackett's `all` path, `t=indexers&configured=true` discovers same-origin individual
+feeds. The app searches up to six at a time and displays each response as it arrives.
+An individual search can fail or time out without discarding other results.
 
 ## TorrServer
 

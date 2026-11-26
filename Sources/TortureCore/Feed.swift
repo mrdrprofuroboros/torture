@@ -31,27 +31,47 @@ public final class TorznabParser: NSObject, XMLParserDelegate {
     private var apiError = false
     private var sawRSS = false
     private var guidIsPermalink = true
+    private var sawIndexers = false
+    private var configuredIndexers: [String] = []
+
+    static func indexers(_ data: Data) throws -> [String] {
+        let delegate = TorznabParser()
+        try delegate.read(data)
+        guard delegate.sawIndexers else { throw AppFailure("The backend did not return a Jackett indexer list.") }
+        return delegate.configuredIndexers
+    }
 
     public static func parse(_ data: Data) throws -> [Release] {
+        let delegate = TorznabParser()
+        try delegate.read(data)
+        guard delegate.sawRSS else { throw AppFailure("The backend did not return a valid RSS/Torznab feed.") }
+        return delegate.releases
+    }
+    private func read(_ data: Data) throws {
         guard data.count <= 8 * 1024 * 1024 else { throw AppFailure("Feed exceeds the 8 MiB limit.") }
         // Accept UTF-8 only; NUL/UTF-16 input must not bypass declaration checks.
         guard let source = String(data: data, encoding: .utf8), !source.isEmpty,
               !source.contains("\u{0000}"), source.range(of: "<!DOCTYPE|<!ENTITY", options: [.regularExpression, .caseInsensitive]) == nil else {
             throw AppFailure("Unsupported feed encoding or unsafe XML declarations.")
         }
-        let delegate = TorznabParser()
         let parser = XMLParser(data: data)
         parser.shouldResolveExternalEntities = false
-        parser.delegate = delegate
-        guard parser.parse(), delegate.sawRSS else { throw AppFailure("The backend did not return a valid RSS/Torznab feed.") }
-        guard !delegate.apiError else { throw AppFailure("Torznab rejected the search. Check the API key and indexer in Settings.") }
-        return delegate.releases
+        parser.delegate = self
+        guard parser.parse() else { throw AppFailure("The backend returned invalid XML.") }
+        guard !apiError else { throw AppFailure("Torznab rejected the request. Check the API key and indexer in Settings.") }
     }
     public func parser(_ parser: XMLParser, didStartElement element: String, namespaceURI: String?, qualifiedName: String?, attributes a: [String: String]) {
         let name = element.components(separatedBy: ":").last!.lowercased()
         guard stack.count < 64, releases.count < 1000 else { parser.abortParsing(); return }
         stack.append(name); texts.append("")
-        if name == "rss" { sawRSS = true }
+        if stack.count == 1 {
+            sawRSS = name == "rss"
+            sawIndexers = name == "indexers"
+        }
+        if sawIndexers, stack == ["indexers", "indexer"], a["configured"] == "true",
+           let id = a["id"], id.lowercased() != "all", configuredIndexers.count < 100,
+           id.range(of: "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\\z", options: .regularExpression) != nil,
+           !configuredIndexers.contains(id) { configuredIndexers.append(id) }
         if name == "error" { apiError = true }
         if name == "item" { current = Release(); guidIsPermalink = true }
         guard current != nil else { return }

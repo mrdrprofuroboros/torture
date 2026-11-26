@@ -140,7 +140,7 @@ and [upstream API references](docs/API.md) for the wire contract.
 
 ## MVP limits
 
-- First result page only (requests up to 100); no pagination or capability discovery.
+- First result page only (requests up to 100 per tracker); no pagination. On Jackett’s `all` endpoint, results appear as each tracker replies. You can prepare a result immediately; this stops the rest of the search.
 - TorrServer v1 infohash response required. Metadata polling is bounded to 60 seconds;
   a slow/unseeded torrent can time out. No automatic retry loops.
 - Videos are identified by common filename extensions. Archives, ISO/disc navigation,
